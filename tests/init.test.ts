@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import pkg from "../package.json";
-import { runInit, serverCommand } from "../src/init/init.js";
+import { parseInitArgs, runInit, serverCommand } from "../src/init/init.js";
 
 const SPEC = `krds-a11y-mcp@${pkg.version}`;
 
@@ -239,5 +239,51 @@ describe("Agent Skill (SKILL.md) 설치", () => {
 
     const third = runInit(cwd).find((i) => i.path === ".agents/skills/krds-a11y/SKILL.md")!;
     expect(third.action).toBe("unchanged");
+  });
+});
+
+describe("Cursor · Gemini CLI 지원 (--agent 및 자동 감지)", () => {
+  it("parseInitArgs: --agent 쉼표 구분·반복·all·오류 처리", () => {
+    expect(parseInitArgs([])).toEqual({ help: false });
+    expect(parseInitArgs(["--agent", "cursor,gemini"])).toEqual({ help: false, agents: ["cursor", "gemini"] });
+    expect(parseInitArgs(["--agent", "all"])).toEqual({
+      help: false,
+      agents: ["claude", "codex", "cursor", "gemini"],
+    });
+    expect(parseInitArgs(["--agent", "unknown"])).toHaveProperty("error");
+    expect(parseInitArgs(["--agent"])).toHaveProperty("error");
+  });
+
+  it(".cursor/ · .gemini/ 폴더가 이미 있으면 기본 init이 자동 감지해 설정을 추가한다", () => {
+    const cwd = freshDir();
+    mkdirSync(join(cwd, ".cursor"), { recursive: true });
+    mkdirSync(join(cwd, ".gemini"), { recursive: true });
+    writeFileSync(join(cwd, ".gemini", "settings.json"), JSON.stringify({ theme: "dark" }));
+
+    const items = runInit(cwd);
+    const paths = items.map((i) => i.path);
+    expect(paths).toContain(".cursor/mcp.json");
+    expect(paths).toContain(".cursor/rules/krds-a11y.mdc");
+    expect(paths).toContain(".gemini/settings.json");
+
+    expect(json(join(cwd, ".cursor", "mcp.json"))).toHaveProperty("mcpServers.krds-a11y");
+    expect(readFileSync(join(cwd, ".cursor", "rules", "krds-a11y.mdc"), "utf8")).toContain("krds://guides/jsp");
+    const gemini = json(join(cwd, ".gemini", "settings.json")) as { theme: string; mcpServers: Record<string, unknown> };
+    expect(gemini.theme).toBe("dark");
+    expect(gemini.mcpServers["krds-a11y"]).toBeDefined();
+
+    // 재실행 시 전부 멱등
+    expect(runInit(cwd).every((i) => i.action === "unchanged")).toBe(true);
+  });
+
+  it("agents: ['cursor', 'gemini']로 지정하면 해당 에이전트와 SKILL.md만 생성한다", () => {
+    const cwd = freshDir();
+    const items = runInit(cwd, { agents: ["cursor", "gemini"] });
+    expect(items.map((i) => i.path)).toEqual([
+      ".agents/skills/krds-a11y/SKILL.md",
+      ".cursor/mcp.json",
+      ".cursor/rules/krds-a11y.mdc",
+      ".gemini/settings.json",
+    ]);
   });
 });

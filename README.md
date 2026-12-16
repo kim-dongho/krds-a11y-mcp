@@ -83,10 +83,15 @@ init이 설치하는 것 (기존 파일은 보존하고 우리 항목만 추가,
 
 | 파일 | 내용 |
 |---|---|
-| `.mcp.json` | MCP 서버 등록 (도구 9종 + 자동 주입 사용 규칙) |
-| `.claude/settings.json` | Stop 훅(위반이 남으면 작업 종료 차단) + PreToolUse 훅(금지 행동 차단) |
+| `.mcp.json` | MCP 서버 등록 (도구 9종 + MCP 리소스 + 자동 주입 핵심 규칙) |
+| `.claude/settings.json` | Stop 훅(위반·미검사 UI 수정 시 종료 차단) + PreToolUse 훅(금지 행동 차단·UI 수정 추적) |
 | `CLAUDE.md` · `AGENTS.md` | 핵심 사용 규칙 (Codex 등 타 AI 도구 호환) |
 | `.codex/config.toml` · `.codex/hooks.json` | Codex용 MCP 서버 등록과 같은 두 훅 |
+| `.agents/skills/krds-a11y/SKILL.md` | 크로스-에이전트 스킬 정의 (점진적 가이드 로드) |
+| `.cursor/mcp.json` · `.cursor/rules/krds-a11y.mdc` | Cursor MCP + 규칙 (`--agent cursor` 또는 `.cursor/` 존재 시 자동 추가) |
+| `.gemini/settings.json` | Gemini CLI MCP (`--agent gemini` 또는 `.gemini/` 존재 시 자동 추가) |
+
+특정 에이전트만 지정하거나 전체를 한 번에 설치하려면 `--agent` 옵션을 쓴다: `npx -y krds-a11y-mcp init --agent all` (또는 `--agent cursor,gemini`).
 
 서버와 훅은 설치한 버전(`krds-a11y-mcp@x.y.z`)으로 고정된다. 세션 중에 새 버전이 나와도 판정 로직이 바뀌지 않고, 훅마다 레지스트리를 조회하지 않는다. Windows에서는 서버를 `cmd /c npx`로 등록한다.
 
@@ -144,12 +149,23 @@ AI가 작업을 끝내려 할 때
 | `get_tokens` | 스타일 | 킷 디자인 토큰(색·간격·글자 크기 768개) 검색. 임의 hex 대신 토큰을 쓰게 한다 |
 | `get_framework_guide` | React·Next.js | 킷 JS가 SPA에서 죽는 문제(DOMContentLoaded 1회 초기화)의 검증된 처방. 라우트 전환 뒤 재초기화 훅 포함 |
 | `get_icon_fix_css` | 교정 | 킷 아이콘 경로 버그(206곳 404) 전면 교정 CSS |
-| `validate_page` | 완성 후 | 렌더된 페이지를 브라우저로 재검사. axe 전수 → KWCAG 33항목 번역, 명도 대비 실측, **키보드 검사**(실제 Tab 순회, 탭 화살표·펼침·모달 초점/Escape 같은 위젯 조작), 사이트 공통부 누락, KRDS 사용 문제(부품 재발명·킷 스타일 조작·오류 메시지 연결 누락·라디오 그룹 이름 누락·모달 배치), 레거시 CSS의 킷 침투, 페이지 문제(리소스 404·가로 넘침·한글 깨짐·화면에 안 그려진 조작 요소). 위반 규칙별 **교정 방법**을 제시하고 리포트·스크린샷을 `reports/`에 남긴다. `actions`(클릭·키 입력·값 입력)로 모달 열림·오류 표시 같은 상태 화면을, `screen`으로 화면 이름별 기록을, `sourceDir`로 dev 서버 url 검사의 낡음 판정을 지원한다 |
+| `validate_page` | 완성 후 | 렌더된 페이지를 브라우저로 재검사(공유 Chromium 풀 재사용). axe 전수 → KWCAG 33항목 번역, 명도 대비 실측, **키보드 검사**(실제 Tab 순회, 탭 화살표·펼침·모달 초점/Escape 같은 위젯 조작), **ARIA 접근성 트리 스냅샷**, 사이트 공통부 누락, KRDS 사용 문제(부품 재발명·킷 스타일 조작·오류 메시지 연결 누락·라디오 그룹 이름 누락·모달 배치), 레거시 CSS의 킷 침투, 페이지 문제(리소스 404·가로 넘침·한글 깨짐·화면에 안 그려진 조작 요소). 위반 규칙별 **교정 방법**을 제시하고 리포트·스크린샷을 `reports/`에 남긴다. `actions`(클릭·키 입력·값 입력)로 모달 열림·오류 표시 같은 상태 화면을, `screen`으로 화면 이름별 기록을, `sourceDir`로 dev 서버 url 검사의 낡음 판정을, `includeScreenshot` (`viewport`·`full`)으로 MCP 이미지 블록 직접 반환을 지원한다 |
 | `inspect_page` | 확인 | 요소의 색·배치·간격(margin·padding·gap)·폰트 적용 여부를 실측 조회 |
 
 실패·거부 응답(필수 입력 누락, 모르는 id·변형·패턴, 검사 실행 실패)은 `isError`로 표시되고 다시 부르는 방법을 담는다. 오타로 보이는 이름에는 가까운 이름을 제안한다.
 
-AI에게 주는 세부 사용 규칙은 MCP 연결 시 서버 instructions로 자동 전달된다(원본: `src/server/index.ts`의 `SERVER_INSTRUCTIONS`). init이 만드는 `CLAUDE.md`·`AGENTS.md`에는 핵심 요약만 마커 구간으로 들어간다.
+AI에게 주는 핵심 루프 규칙은 MCP 연결 시 서버 instructions로 자동 전달된다(원본: `src/server/index.ts`의 `SERVER_INSTRUCTIONS`). JSP·Tailwind·스타일 관례·React·Next.js 세부 가이드와 컴포넌트 명세는 **MCP Resources**(`krds://guides/jsp`, `krds://guides/tailwind`, `krds://guides/styling`, `krds://guides/react`, `krds://guides/nextjs`, `krds://components/{id}`)로 분리돼 필요할 때만 로드한다.
+
+### 원격 서버 (Streamable HTTP · Docker)
+
+로컬에 Playwright·Chromium을 설치하지 않고 팀 공유 서버나 컨테이너로 띄우려면 Streamable HTTP 모드를 쓴다.
+
+```sh
+npx krds-a11y-mcp serve --host 127.0.0.1 --port 3100   # MCP: /mcp, 헬스체크: /health
+# 또는 Chromium 내장 Docker 이미지
+docker build -t krds-a11y-mcp .
+docker run --rm -p 3100:3100 krds-a11y-mcp
+```
 
 ## 하네스 — 위반이 남으면 끝내지 못하게
 
@@ -160,9 +176,10 @@ AI에게 주는 세부 사용 규칙은 MCP 연결 시 서버 instructions로 �
 `reports/`의 검사 기록을 읽어 위반이 남았는지, 검사 뒤에 페이지가 바뀌었는지(낡음)를 판정한다. 판정 로직은 이 명령 한 곳에만 있고 훅과 CI가 같이 쓴다.
 
 ```sh
-npx krds-a11y-mcp gate              # 사람용 요약
-npx krds-a11y-mcp gate --json       # 훅·CI용 구조화 출력
-npx krds-a11y-mcp gate --only form  # 지정 화면만 (반복 가능)
+npx krds-a11y-mcp gate                  # 사람용 요약
+npx krds-a11y-mcp gate --json           # 훅·CI용 구조화 출력
+npx krds-a11y-mcp gate --format sarif   # GitHub Code Scanning용 SARIF 2.1.0 출력
+npx krds-a11y-mcp gate --only form      # 지정 화면만 (반복 가능)
 ```
 
 | 종료 코드 | 뜻 | 다음 행동 |
@@ -175,7 +192,7 @@ url 검사는 validate_page에 `sourceDir`을 넘기면 그 아래 소스 수정
 
 ### stop-hook — 작업 종료 차단
 
-AI가 작업을 끝내려는 순간 gate를 판정해, 위반·공통부 누락·낡음이 남으면 종료를 거부하고 교정 지시를 모델에게 전달한다. 통과할 때까지 반복하고, 상한(기본 5회)을 넘으면 "자동 교정 실패, 사람 확인 필요"를 남기고 풀어준다. 횟수는 세션 단위로 세고, 풀어 준 세션은 다시 막지 않는다. 위반을 일부러 남겨 둔 작업이면 환경 변수 `KRDS_A11Y_GATE=off`로 판정을 끈다. 검사 기록이 하나도 없는 프로젝트는 막지 않는다(페이지 작업이 없던 세션의 오탐 방지).
+AI가 작업을 끝내려는 순간 gate를 판정해, 위반·공통부 누락·낡음이 남으면 종료를 거부하고 교정 지시를 모델에게 전달한다. 통과할 때까지 반복하고, 상한(기본 5회)을 넘으면 "자동 교정 실패, 사람 확인 필요"를 남기고 풀어준다. 횟수는 세션 단위로 세고, 풀어 준 세션은 다시 막지 않는다. 위반을 일부러 남겨 둔 작업이면 환경 변수 `KRDS_A11Y_GATE=off`로 판정을 끈다. `reports/`가 비어 있어도 해당 세션에서 UI 파일(`.html`·`.tsx`·`.jsp`·`.css` 등)을 수정했다면 PreToolUse 추적 기록을 보고 미검사 종료를 차단하며, UI 수정이 없던 문서·백엔드 세션은 막지 않는다.
 
 ```json
 {

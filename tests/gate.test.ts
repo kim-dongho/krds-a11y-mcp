@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { formatHuman, parseGateArgs, runGateCli } from "../src/gate/cli.js";
 import { judge, latestMtime } from "../src/gate/judge.js";
+import { formatSarif } from "../src/gate/sarif.js";
 import { readRunTarget, stampToDate } from "../src/runs/run-store.js";
 
 const STAMP = "validate-2026-10-06T10-00-00";
@@ -252,18 +253,27 @@ describe("stampToDate", () => {
 });
 
 describe("CLI", () => {
-  it("parseGateArgs: 옵션 조합과 --only 반복", () => {
+  it("parseGateArgs: 옵션 조합과 --only 반복, --format sarif", () => {
     expect(parseGateArgs(["--json", "--only", "a", "--only", "b", "--dir", "out"])).toEqual({
       json: true,
+      format: "json",
       only: ["a", "b"],
+      dir: "out",
+      help: false,
+    });
+    expect(parseGateArgs(["--format", "sarif", "--dir", "out"])).toEqual({
+      json: false,
+      format: "sarif",
+      only: [],
       dir: "out",
       help: false,
     });
   });
 
-  it("parseGateArgs: 모르는 옵션·값 누락은 error", () => {
+  it("parseGateArgs: 모르는 옵션·값 누락·잘못된 format은 error", () => {
     expect(parseGateArgs(["--뭐지"])).toHaveProperty("error");
     expect(parseGateArgs(["--only"])).toHaveProperty("error");
+    expect(parseGateArgs(["--format", "xml"])).toHaveProperty("error");
   });
 
   it("runGateCli: 종료 코드를 반환하고 --json 출력이 exitCode와 일치한다", () => {
@@ -381,5 +391,93 @@ describe("url 검사의 낡음 — sourceDir 수정 시각으로 판정 (dev 서
     const root = freshDir();
     seedRun(join(root, "reports"), "a", { target: { label: "http://localhost/", kind: "url" } });
     expect(judge({ dir: join(root, "reports") }).reason).toContain("sourceDir");
+  });
+});
+
+describe("SARIF 2.1.0 출력 (--format sarif)", () => {
+  it("위반(error)·확인필요(warning)·공통부 누락을 SARIF 2.1.0 형식으로 변환한다", () => {
+    const root = freshDir();
+    const page = seedTargetFile(root, "login.html", new Date(RAN_AT.getTime() - 60_000));
+    const reportsDir = join(root, "reports");
+    const screenDir = join(reportsDir, "login");
+    mkdirSync(screenDir, { recursive: true });
+    writeFileSync(
+      join(screenDir, `${STAMP}.json`),
+      JSON.stringify({
+        target: { label: page, kind: "file" },
+        report: {
+          items: [
+            {
+              kwcagId: "kwcag:5.1.1",
+              name: "적절한 대체 텍스트 제공",
+              grade: "violation",
+              evidence: [
+                {
+                  ruleId: "image-alt",
+                  outcome: "violation",
+                  nodes: [{ selector: "img.hero", summary: "이미지에 alt 속성이 없다" }],
+                },
+              ],
+            },
+            {
+              kwcagId: "kwcag:5.4.3",
+              name: "텍스트 콘텐츠의 명도 대비",
+              grade: "needs-review",
+              evidence: [
+                {
+                  ruleId: "color-contrast",
+                  outcome: "incomplete",
+                  nodes: [{ selector: ".banner p", summary: "배경 이미지 위 명도 대비 확인 필요" }],
+                },
+              ],
+            },
+          ],
+        },
+        results: [
+          {
+            status: "ok",
+            kitIssues: ["사이트 공통부 누락(머리글·바닥글) — withSiteChrome: true로 조립하라"],
+            pageIssues: [],
+          },
+        ],
+      }),
+    );
+
+    const gateResult = judge({ dir: reportsDir });
+    const sarif = formatSarif(gateResult, reportsDir, root);
+    expect(sarif.version).toBe("2.1.0");
+    expect(sarif.runs).toHaveLength(1);
+    const run = sarif.runs[0]!;
+    expect(run.tool.driver.rules.map((r) => r.id)).toEqual(
+      expect.arrayContaining(["kwcag:5.1.1", "kwcag:5.4.3", "krds:chrome-missing"]),
+    );
+
+    const violation = run.results.find((r) => r.ruleId === "kwcag:5.1.1");
+    expect(violation?.level).toBe("error");
+    expect(violation?.locations[0].physicalLocation.artifactLocation.uri).toBe("login.html");
+    expect(violation?.message.text).toContain("img.hero");
+
+    const warning = run.results.find((r) => r.ruleId === "kwcag:5.4.3");
+    expect(warning?.level).toBe("warning");
+
+    const chrome = run.results.find((r) => r.ruleId === "krds:chrome-missing");
+    expect(chrome?.level).toBe("error");
+  });
+
+  it("runGateCli --format sarif는 유효한 SARIF JSON을 출력하고 exitCode를 유지한다", () => {
+    const root = freshDir();
+    seedRun(root, "clean", { violations: 0, target: { label: "https://a.test/", kind: "url" } });
+    const logs: string[] = [];
+    const orig = console.log;
+    console.log = (s: string) => void logs.push(s);
+    try {
+      const code = runGateCli(["--format", "sarif", "--dir", root]);
+      expect(code).toBe(0);
+      const sarif = JSON.parse(logs.join(""));
+      expect(sarif.version).toBe("2.1.0");
+      expect(sarif.runs[0].results).toEqual([]);
+    } finally {
+      console.log = orig;
+    }
   });
 });

@@ -1,8 +1,12 @@
 // gate CLI — 인자 파싱·출력만 담당. 종료 코드는 반환만 하고 process.exit는 진입점 책임 (테스트 가능성).
 import { judge, type GateResult, type Staleness } from "./judge.js";
+import { formatSarif } from "./sarif.js";
+
+export type GateOutputFormat = "human" | "json" | "sarif";
 
 export type GateCliArgs = {
   json: boolean;
+  format: GateOutputFormat;
   only: string[];
   dir: string;
   help: boolean;
@@ -14,21 +18,31 @@ export const USAGE = [
   "reports/의 검사 기록을 읽어 위반 잔존·검사 낡음을 판정한다.",
   "",
   "옵션:",
-  "  --json          구조화 출력 (훅·CI용)",
-  "  --only <slug>   지정 화면만 판정 (반복 지정 가능)",
-  "  --dir <경로>    검사 기록 위치 (기본 reports)",
-  "  --help          이 도움말",
+  "  --json                        구조화 출력 (훅·CI용, --format json과 동일)",
+  "  --format <human|json|sarif>   출력 형식 (기본 human; sarif는 GitHub Code Scanning용 SARIF 2.1.0)",
+  "  --only <slug>                 지정 화면만 판정 (반복 지정 가능)",
+  "  --dir <경로>                  검사 기록 위치 (기본 reports)",
+  "  --help                        이 도움말",
   "",
   "종료 코드: 0 통과 / 1 위반 잔존·사이트 공통부 누락 / 2 검사 없음·낡음 / 64 사용법 오류",
 ].join("\n");
 
 export function parseGateArgs(argv: string[]): GateCliArgs | { error: string } {
-  const args: GateCliArgs = { json: false, only: [], dir: "reports", help: false };
+  const args: GateCliArgs = { json: false, format: "human", only: [], dir: "reports", help: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
-    if (a === "--json") args.json = true;
-    else if (a === "--help" || a === "-h") args.help = true;
-    else if (a === "--only" || a === "--dir") {
+    if (a === "--json") {
+      args.json = true;
+      args.format = "json";
+    } else if (a === "--help" || a === "-h") args.help = true;
+    else if (a === "--format") {
+      const v = argv[++i];
+      if (v !== "human" && v !== "json" && v !== "sarif") {
+        return { error: `--format 은 human · json · sarif 중 하나여야 한다${v ? `: ${v}` : ""}` };
+      }
+      args.format = v;
+      args.json = v === "json";
+    } else if (a === "--only" || a === "--dir") {
       const v = argv[++i];
       if (!v || v.startsWith("--")) return { error: `${a} 에는 값이 필요하다` };
       if (a === "--only") args.only.push(v);
@@ -81,6 +95,12 @@ export function runGateCli(argv: string[]): number {
     return 0;
   }
   const result = judge({ dir: parsed.dir, only: parsed.only });
-  console.log(parsed.json ? JSON.stringify(result, null, 2) : formatHuman(result, parsed.dir));
+  const output =
+    parsed.format === "sarif"
+      ? JSON.stringify(formatSarif(result, parsed.dir), null, 2)
+      : parsed.format === "json"
+        ? JSON.stringify(result, null, 2)
+        : formatHuman(result, parsed.dir);
+  console.log(output);
   return result.exitCode;
 }

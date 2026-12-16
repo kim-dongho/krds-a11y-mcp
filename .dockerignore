@@ -1,0 +1,9 @@
+node_modules
+dist
+reports
+.git
+.github
+docs
+tests
+templates/*.preview.html
+*.log

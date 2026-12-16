@@ -1,5 +1,6 @@
 export { judge, type GateResult, type ScreenVerdict, type Staleness } from "./judge.js";
-export { formatHuman, parseGateArgs, runGateCli, USAGE, type GateCliArgs } from "./cli.js";
+export { formatHuman, parseGateArgs, runGateCli, USAGE, type GateCliArgs, type GateOutputFormat } from "./cli.js";
+export { formatSarif, type SarifLog, type SarifResult, type SarifRule } from "./sarif.js";
 export {
   parseStopHookArgs,
   runStopHook,

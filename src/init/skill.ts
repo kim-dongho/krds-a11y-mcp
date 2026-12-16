@@ -39,3 +39,17 @@ export function buildSkillBody(markBegin: string, markEnd: string): string {
 export function buildSkillFile(markBegin: string, markEnd: string): string {
   return `${FRONTMATTER}\n\n${buildSkillBody(markBegin, markEnd)}\n`;
 }
+
+export const CURSOR_RULE_REL_PATH = ".cursor/rules/krds-a11y.mdc";
+
+const CURSOR_FRONTMATTER = [
+  "---",
+  "description: KRDS 공공 웹 페이지·컴포넌트 생성 및 KWCAG 2.2 접근성 검사 규칙",
+  'globs: "**/*.{html,htm,jsx,tsx,vue,svelte,jsp,jspf,css,scss}"',
+  "alwaysApply: false",
+  "---",
+].join("\n");
+
+export function buildCursorRuleFile(markBegin: string, markEnd: string): string {
+  return `${CURSOR_FRONTMATTER}\n\n${buildSkillBody(markBegin, markEnd)}\n`;
+}
