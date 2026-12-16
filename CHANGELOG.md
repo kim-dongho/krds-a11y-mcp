@@ -2,6 +2,26 @@
 
 이 프로젝트의 릴리스 단위 변경 이력. [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/) 형식을 따른다.
 
+## [0.3.0] - 2026-12-16
+
+검사 속도·시각 확인·에이전트 생태계 연동과 CI 출력 형식을 확장했다.
+
+### 추가
+
+- **공유 Chromium 풀** — `validate_page`와 `inspect_page`가 유휴 타임아웃(기본 120초, `KRDS_A11Y_BROWSER_IDLE_MS`)이 있는 단일 브라우저를 재사용하고, 호출마다 독립된 `BrowserContext`로 상태를 격리한다. MCP 연결 종료 시 자동 정리한다
+- **ARIA 접근성 트리 스냅샷** — `validate_page`가 Playwright `ariaSnapshot()` 결과를 리포트 마크다운(`## 접근성 트리`)과 원시 JSON(`results[0].ariaSnapshot`)에 함께 기록한다
+- **`validate_page` 이미지 응답** — `includeScreenshot: "viewport" | "full"` 옵션으로 스크린샷을 MCP `image/png` 블록으로 직접 반환한다
+- **MCP Resources 분리** — 스택별 가이드 5종(`krds://guides/jsp`, `tailwind`, `styling`, `react`, `nextjs`)과 컴포넌트 43종 명세(`krds://components/{id}`)를 MCP 리소스로 제공한다
+- **Agent Skill (`SKILL.md`) 설치** — `init`이 `.agents/skills/krds-a11y/SKILL.md`를 생성·갱신한다(마커 밖 사용자 메모 보존)
+- **Cursor · Gemini CLI 지원** — `init --agent <claude|codex|cursor|gemini|all>` 옵션과 `.cursor/`·`.gemini/` 폴더 자동 감지를 추가했다
+- **`PreToolUse` UI 수정 추적** — `reports/`가 비어 있어도 해당 세션에서 UI 파일(`.html`, `.tsx`, `.jsp`, `.css` 등)을 수정했다면 Stop 훅이 미검사 종료를 차단한다(문서·백엔드 작업 오탐 없음)
+- **`gate --format sarif`** — GitHub Code Scanning / CI 인라인 어노테이션 호환 SARIF 2.1.0 출력을 추가했다
+- **MCP Streamable HTTP 모드 & Docker** — `krds-a11y-mcp serve` (또는 `--http`)로 원격 HTTP 서버(`/mcp`, `/health`)를 기동하고, Chromium을 내장한 `Dockerfile`을 제공한다
+
+### 변경
+
+- **`SERVER_INSTRUCTIONS` 경량화** — 매 세션 상시 주입 지침을 핵심 루프와 MCP 리소스 포인터 중심으로 압축해 컨텍스트 부담을 줄였다
+
 ## [0.2.1] - 2026-11-21
 
 ### 보안
