@@ -1,4 +1,5 @@
 // inspect_page 실측 — 렌더된 페이지의 폰트·색·배치를 읽는다 (확인용 임시 스크립트 대체)
+import { withSharedBrowser } from "../report/browser-pool.js";
 import { openTarget } from "./serve-local.js";
 
 export type ElementProbe = {
@@ -44,52 +45,60 @@ export async function runInspect(
   const opened = await openTarget(target.url);
   const url = opened.url;
 
-  const browser = await chromium.launch();
   try {
-    const page = await browser.newPage();
-    await page.addInitScript("window.__name = (fn) => fn;");
-    await page.goto(url, { waitUntil: "networkidle", timeout: 30_000 });
-    return await page.evaluate((sels: string[]) => {
-      const probe = (selector: string) => {
-        const all = document.querySelectorAll(selector);
-        const el = all[0];
-        if (!el) return { selector, found: false };
-        const cs = getComputedStyle(el);
-        const r = el.getBoundingClientRect();
-        const family = cs.fontFamily.split(",")[0]!.trim().replace(/^["']|["']$/g, "");
-        // normal(gap 미지정)·auto는 0으로 — 계산값은 px 문자열이다
-        const px = (v: string) => Math.round((parseFloat(v) || 0) * 10) / 10;
-        const sides = (k: "margin" | "padding") =>
-          (["top", "right", "bottom", "left"] as const).map((d) => px(cs.getPropertyValue(`${k}-${d}`)));
-        return {
-          selector,
-          found: true,
-          count: all.length,
-          rect: { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) },
-          display: cs.display,
-          visibility: cs.visibility,
-          color: cs.color,
-          backgroundColor: cs.backgroundColor,
-          fontFamily: cs.fontFamily,
-          fontSize: cs.fontSize,
-          fontLoaded: document.fonts.check(`${cs.fontSize} "${family}"`),
-          margin: sides("margin"),
-          padding: sides("padding"),
-          ...(/flex|grid/.test(cs.display) ? { gap: { row: px(cs.rowGap), column: px(cs.columnGap) } } : {}),
-          text: (el.textContent ?? "").trim().slice(0, 60),
-        };
-      };
-      const bodyCs = getComputedStyle(document.body);
-      const bodyFamily = bodyCs.fontFamily.split(",")[0]!.trim().replace(/^["']|["']$/g, "");
-      return {
-        title: document.title,
-        bodyFontFamily: bodyCs.fontFamily,
-        bodyFontLoaded: document.fonts.check(`16px "${bodyFamily}"`),
-        probes: sels.map(probe),
-      };
-    }, selectors);
+    return await withSharedBrowser(
+      () => chromium.launch(),
+      async (browser) => {
+        const context = await browser.newContext();
+        try {
+          const page = await context.newPage();
+          await page.addInitScript("window.__name = (fn) => fn;");
+          await page.goto(url, { waitUntil: "networkidle", timeout: 30_000 });
+          return await page.evaluate((sels: string[]) => {
+            const probe = (selector: string) => {
+              const all = document.querySelectorAll(selector);
+              const el = all[0];
+              if (!el) return { selector, found: false };
+              const cs = getComputedStyle(el);
+              const r = el.getBoundingClientRect();
+              const family = cs.fontFamily.split(",")[0]!.trim().replace(/^["']|["']$/g, "");
+              // normal(gap 미지정)·auto는 0으로 — 계산값은 px 문자열이다
+              const px = (v: string) => Math.round((parseFloat(v) || 0) * 10) / 10;
+              const sides = (k: "margin" | "padding") =>
+                (["top", "right", "bottom", "left"] as const).map((d) => px(cs.getPropertyValue(`${k}-${d}`)));
+              return {
+                selector,
+                found: true,
+                count: all.length,
+                rect: { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) },
+                display: cs.display,
+                visibility: cs.visibility,
+                color: cs.color,
+                backgroundColor: cs.backgroundColor,
+                fontFamily: cs.fontFamily,
+                fontSize: cs.fontSize,
+                fontLoaded: document.fonts.check(`${cs.fontSize} "${family}"`),
+                margin: sides("margin"),
+                padding: sides("padding"),
+                ...(/flex|grid/.test(cs.display) ? { gap: { row: px(cs.rowGap), column: px(cs.columnGap) } } : {}),
+                text: (el.textContent ?? "").trim().slice(0, 60),
+              };
+            };
+            const bodyCs = getComputedStyle(document.body);
+            const bodyFamily = bodyCs.fontFamily.split(",")[0]!.trim().replace(/^["']|["']$/g, "");
+            return {
+              title: document.title,
+              bodyFontFamily: bodyCs.fontFamily,
+              bodyFontLoaded: document.fonts.check(`16px "${bodyFamily}"`),
+              probes: sels.map(probe),
+            };
+          }, selectors);
+        } finally {
+          await context.close();
+        }
+      },
+    );
   } finally {
-    await browser.close();
     opened.close();
   }
 }

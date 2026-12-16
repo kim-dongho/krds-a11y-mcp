@@ -2,6 +2,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import pkg from "../../package.json";
 import { kitVersionWarning } from "../mapping/kit-markup.js";
+import { closeSharedBrowser } from "../report/browser-pool.js";
 import { registerTools } from "./tools/index.js";
 
 export const SERVER_NAME = "krds-a11y";
@@ -59,6 +60,10 @@ export function createServer(): McpServer {
 
 export async function startServer(): Promise<void> {
   const server = createServer();
+  // 클라이언트 연결이 끊기면 재사용 중이던 공유 Chromium을 정리한다
+  server.server.onclose = () => {
+    void closeSharedBrowser();
+  };
   // stdout은 MCP 통신 전용 — 경고는 stderr로 (클라이언트 로그에 남는다)
   const kitWarning = kitVersionWarning();
   if (kitWarning) console.error(`[krds-a11y] ${kitWarning}`);

@@ -74,6 +74,8 @@ export type ScanResult =
       pageIssues?: string[];
       /** 킷 관례 위반 — 비킷 폼 컨트롤, 킷 셀렉터를 조작하는 커스텀 CSS (kitConventions 옵션) */
       kitIssues?: string[];
+      /** Playwright ARIA 접근성 트리 스냅샷(YAML) — 스크린리더가 읽는 역할·이름·상태 구조 */
+      ariaSnapshot?: string;
     }
   | { target: Target; status: "error"; scannedAt: string; reason: string };
 

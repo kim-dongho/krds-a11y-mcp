@@ -4,7 +4,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { PLAYWRIGHT_GUIDE, resolveValidateTarget, runInspect, runValidate, screenSlug } from "../validate.js";
 import { actionError, describeAction } from "../../report/page-actions.js";
 import { keepRunsFrom } from "../../runs/index.js";
-import { existsSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { errorText, text } from "./shared.js";
@@ -28,7 +28,7 @@ export function registerValidatePage(server: McpServer): void {
         "파일을 쓴다: outDir(기본 reports/) 아래 화면별 폴더에 리포트(md)·원시 데이터(json)·스크린샷 2장을 남기고 SUMMARY.md를 갱신한다. " +
         "keepRuns를 주면 보존 개수를 넘은 이전 검사 기록을 지운다. 이 기록을 Stop 훅과 gate 명령이 읽어 작업 종료를 판정한다. " +
         "요소 하나의 색·배치·폰트만 확인할 때는 inspect_page를 쓴다. " +
-        "반환: 마크다운 — 결론 한 줄(위반 수·검사 무효·공통부 누락), 직전 대비, KRDS 사용 문제, 리소스 오류, 산출물 경로, 리포트 전문.",
+        "반환: 마크다운 — 결론 한 줄(위반 수·검사 무효·공통부 누락), 직전 대비, KRDS 사용 문제, 리소스 오류, 산출물 경로, 리포트 전문(접근성 트리 ARIA 스냅샷 포함). includeScreenshot 지정 시 스크린샷 이미지 블록도 함께 반환.",
       inputSchema: {
         url: z.string().regex(URL_RE, "http:// 또는 https://로 시작해야 한다").optional().describe(`검사할 페이지 URL(http/https) — dev 서버·배포본. ${ONE_OF}`),
         filePath: z.string().optional().describe(`검사할 로컬 HTML 파일 경로 — 상대 경로는 프로젝트 루트(MCP 서버 실행 위치) 기준. ${ONE_OF}`),
@@ -80,10 +80,16 @@ export function registerValidatePage(server: McpServer): void {
               "wait는 selector(보일 때까지) 또는 ms. 예: [{type:\"click\",selector:\"#apply\"},{type:\"wait\",selector:\".form-hint-invalid\"}]. " +
               "한 단계라도 실패하면 검사 무효로 기록돼 gate가 막는다. 임시 빌드로 초기값을 바꾸지 말고 이것을 쓴다",
           ),
+        includeScreenshot: z
+          .enum(["viewport", "full", "none"])
+          .optional()
+          .describe(
+            "MCP 응답에 스크린샷 이미지를 직접 첨부할지 선택 — \"viewport\"(고정 요소 정확한 뷰포트 샷), \"full\"(폴드 아래까지 전체 샷), \"none\"(기본, 파일 경로만 안내). 멀티모달 시각 확인을 별도 파일 읽기 없이 한 번에 끝낼 때 쓴다",
+          ),
       },
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
     },
-    async ({ outDir, keepRuns, sourceDir, screen, actions, ...input }) => {
+    async ({ outDir, keepRuns, sourceDir, screen, actions, includeScreenshot, ...input }) => {
       const resolved = resolveValidateTarget(input);
       if (!resolved.ok) return errorText(resolved.error);
       const badAction = (actions ?? []).map((a, i) => [i, actionError(a)] as const).find(([, e]) => e);
@@ -163,46 +169,64 @@ export function registerValidatePage(server: McpServer): void {
             ]
           : [];
 
-      return text(
-        [
-          `# validate_page 결과 — ${resolved.label}`,
-          "",
-          ...(screen?.trim() ? [`화면: ${screen.trim()} (기록 폴더 ${screenSlug(screen.trim())})`, ""] : []),
-          ...(actions?.length ? [`검사 상태: ${actions.map(describeAction).join(" → ")} 뒤의 화면`, ""] : []),
-          head,
-          ...(result.delta && !result.invalid
-            ? [
-                "",
-                `직전 검사(${result.delta.prevStamp.replace("validate-", "")}) 대비: 위반 ${result.delta.prevViolations} → ${result.violationCount}${
-                  result.violationCount < result.delta.prevViolations
-                    ? " (개선)"
-                    : result.violationCount > result.delta.prevViolations
-                      ? " **(악화)**"
-                      : ""
-                }`,
-              ]
-            : []),
-          ...(resolved.note ? ["", `⚠️ ${resolved.note}`] : []),
-          ...kitLines,
-          ...issueLines,
-          "",
-          "저장된 산출물 (심사 증빙용):",
-          `- 리포트: ${result.reportPath}`,
-          `- 원시 데이터: ${result.rawPath}`,
-          ...(result.screenshotPath ? [`- 스크린샷(뷰포트, 고정 요소 정확): ${result.screenshotPath}`] : []),
-          ...(result.fullScreenshotPath
-            ? [`- 전체 스크린샷(폴드 아래까지 — 반드시 눈으로 확인): ${result.fullScreenshotPath}`]
-            : []),
-          `- 전체 화면 검사 현황: ${result.summaryPath} (화면별 최신 상태 한눈에)`,
-          ...(sources.length > 0 ? [`- 낡음 판정 기준: ${sources.length}개 소스 경로 — 이 아래 파일이 바뀌면 gate가 재검사를 요구한다`] : []),
-          ...(missingSources.length > 0 ? [`- 없는 sourceDir(무시함): ${missingSources.join(", ")}`] : []),
-          ...(result.prunedRuns > 0 ? [`- 보존 개수를 넘은 이전 검사 ${result.prunedRuns}회분을 정리했다 (첫 회는 남김)`] : []),
-          "",
-          "---",
-          "",
-          result.markdown,
-        ].join("\n"),
-      );
+      const body = [
+        `# validate_page 결과 — ${resolved.label}`,
+        "",
+        ...(screen?.trim() ? [`화면: ${screen.trim()} (기록 폴더 ${screenSlug(screen.trim())})`, ""] : []),
+        ...(actions?.length ? [`검사 상태: ${actions.map(describeAction).join(" → ")} 뒤의 화면`, ""] : []),
+        head,
+        ...(result.delta && !result.invalid
+          ? [
+              "",
+              `직전 검사(${result.delta.prevStamp.replace("validate-", "")}) 대비: 위반 ${result.delta.prevViolations} → ${result.violationCount}${
+                result.violationCount < result.delta.prevViolations
+                  ? " (개선)"
+                  : result.violationCount > result.delta.prevViolations
+                    ? " **(악화)**"
+                    : ""
+              }`,
+            ]
+          : []),
+        ...(resolved.note ? ["", `⚠️ ${resolved.note}`] : []),
+        ...kitLines,
+        ...issueLines,
+        "",
+        "저장된 산출물 (심사 증빙용):",
+        `- 리포트: ${result.reportPath}`,
+        `- 원시 데이터: ${result.rawPath}`,
+        ...(result.screenshotPath ? [`- 스크린샷(뷰포트, 고정 요소 정확): ${result.screenshotPath}`] : []),
+        ...(result.fullScreenshotPath
+          ? [`- 전체 스크린샷(폴드 아래까지 — 반드시 눈으로 확인): ${result.fullScreenshotPath}`]
+          : []),
+        `- 전체 화면 검사 현황: ${result.summaryPath} (화면별 최신 상태 한눈에)`,
+        ...(sources.length > 0 ? [`- 낡음 판정 기준: ${sources.length}개 소스 경로 — 이 아래 파일이 바뀌면 gate가 재검사를 요구한다`] : []),
+        ...(missingSources.length > 0 ? [`- 없는 sourceDir(무시함): ${missingSources.join(", ")}`] : []),
+        ...(result.prunedRuns > 0 ? [`- 보존 개수를 넘은 이전 검사 ${result.prunedRuns}회분을 정리했다 (첫 회는 남김)`] : []),
+        "",
+        "---",
+        "",
+        result.markdown,
+      ].join("\n");
+
+      const shotPath =
+        includeScreenshot === "viewport"
+          ? result.screenshotPath
+          : includeScreenshot === "full"
+            ? result.fullScreenshotPath
+            : undefined;
+      if (shotPath && existsSync(shotPath)) {
+        return {
+          content: [
+            { type: "text" as const, text: body },
+            {
+              type: "image" as const,
+              data: readFileSync(shotPath).toString("base64"),
+              mimeType: "image/png",
+            },
+          ],
+        };
+      }
+      return text(body);
     },
   );
 }

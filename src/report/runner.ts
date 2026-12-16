@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Browser } from "playwright";
 import { runKeyboard } from "./keyboard.js";
+import { withSharedBrowser } from "./browser-pool.js";
 import { collectKitIssues } from "./kit-issues.js";
 import { collectIntrusions } from "./intrusion.js";
 import { findInvisibleControls, invisibleIssue } from "./invisible.js";
@@ -88,6 +89,8 @@ export type RunnerOptions = {
   kitConventions?: boolean;
   /** 키보드 검사 — 실제 Tab 순회로 초점 가시성·도달성·Tab 순서 (validate용) */
   keyboard?: boolean;
+  /** 접근성 트리 스냅샷 — 스크린리더가 읽는 역할·이름·상태 구조를 YAML로 수집 (validate용) */
+  ariaSnapshot?: boolean;
 };
 
 function toFindings(axeResults: {
@@ -138,9 +141,6 @@ export async function scanTargets(
   opts: RunnerOptions,
 ): Promise<ScanResult[]> {
   const { chromium, AxeBuilder } = loadBrowserStack();
-  const browser: Browser = await chromium.launch();
-  // @axe-core/playwright는 명시적 context에서 만든 page를 요구한다
-  const context = await browser.newContext();
   const harnessDir = mkdtempSync(join(tmpdir(), "krds-a11y-harness-"));
   const results: ScanResult[] = [];
   const enabledRules = [
@@ -148,7 +148,14 @@ export async function scanTargets(
     ...(opts.ruleSet === "baseline+experimental" ? EXPERIMENTAL_RULES : []),
   ];
   try {
-    for (const target of targets) {
+    await withSharedBrowser(
+      () => chromium.launch(),
+      async (browser: Browser) => {
+        // @axe-core/playwright는 명시적 context에서 만든 page를 요구한다.
+        // 브라우저는 공유하되 호출마다 독립된 context를 생성·종료해 상태를 격리한다.
+        const context = await browser.newContext();
+        try {
+          for (const target of targets) {
       const scannedAt = new Date().toISOString();
       const page = await context.newPage();
       // axe 밖의 품질 신호 수집 — 리소스 404(아이콘 버그처럼 조용히 깨지는 부류)·스크립트 에러.
@@ -268,7 +275,18 @@ export async function scanTargets(
           await noMotion.evaluate((el) => (el as Element).remove());
         }
 
-        // 동적 위젯 키보드 — 페이지 상태를 바꾸므로 스크린샷·비가시 판정까지 모두 끝난 뒤 맨 마지막에
+        // 접근성 트리 스냅샷 — 위젯 키보드 검사가 페이지 상태를 바꾸기 전, 스크린샷과 같은 시점에 수집
+        let ariaSnapshot: string | undefined;
+        if (opts.ariaSnapshot) {
+          try {
+            const snap = (await page.locator("body").ariaSnapshot()).trim();
+            if (snap) ariaSnapshot = snap;
+          } catch {
+            /* 접근성 트리 수집 실패로 본 검사를 무효화하지 않는다 */
+          }
+        }
+
+        // 동적 위젯 키보드 — 페이지 상태를 바꾸므로 스크린샷·비가시 판정·ARIA 스냅샷까지 모두 끝난 뒤 맨 마지막에
         if (opts.keyboard) findings.push(...(await runWidgetKeyboard(page)));
 
         results.push({
@@ -286,6 +304,7 @@ export async function scanTargets(
           ...(fullScreenshotPath ? { fullScreenshotPath } : {}),
           ...(pageIssues.length > 0 ? { pageIssues: [...new Set(pageIssues)] } : {}),
           ...(kitIssues && kitIssues.length > 0 ? { kitIssues } : {}),
+          ...(ariaSnapshot ? { ariaSnapshot } : {}),
         });
       } catch (error) {
         results.push({
@@ -294,12 +313,16 @@ export async function scanTargets(
           scannedAt,
           reason: error instanceof Error ? error.message : String(error),
         });
-      } finally {
-        await page.close();
-      }
-    }
+            } finally {
+              await page.close();
+            }
+          }
+        } finally {
+          await context.close();
+        }
+      },
+    );
   } finally {
-    await browser.close();
     rmSync(harnessDir, { recursive: true, force: true });
   }
   return results;

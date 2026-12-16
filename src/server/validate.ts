@@ -136,7 +136,7 @@ export async function runValidate(
   try {
     results = await scanTargets(
       [{ id: `validate:${target.label}`, kind: "site", url, ...(target.actions?.length ? { actions: target.actions } : {}) }],
-      { ruleSet: "baseline", screenshotDir: dir, kitConventions: true, keyboard: true },
+      { ruleSet: "baseline", screenshotDir: dir, kitConventions: true, keyboard: true, ariaSnapshot: true },
     );
   } finally {
     opened.close();
@@ -164,6 +164,9 @@ export async function runValidate(
       "",
       ...first.kitIssues!.map((i) => `- ${i}`),
     );
+  }
+  if (first?.status === "ok" && first.ariaSnapshot) {
+    extraSections.push("", ...formatAriaSnapshotSection(first.ariaSnapshot));
   }
   // 공통부 누락은 접근성 위반이 아니라 리포트 결론은 "위반 0"인데 gate는 막는다 — 맨 앞에 알린다 (실측)
   const banner = first?.status === "ok" ? chromeBanner(first.kitIssues) : undefined;
@@ -249,4 +252,23 @@ function uniqueStamp(dir: string, at: Date): string {
   let t = at.getTime();
   while (existsSync(join(dir, `${validateStamp(new Date(t))}.json`))) t += 1;
   return validateStamp(new Date(t));
+}
+
+const ARIA_SNAPSHOT_MAX_LINES = 150;
+
+/** 접근성 트리 스냅샷을 리포트용 마크다운 섹션으로 정리한다 — 긴 페이지는 앞부분만 싣고 전체는 JSON에서 보게 안내 */
+export function formatAriaSnapshotSection(snapshot: string, maxLines = ARIA_SNAPSHOT_MAX_LINES): string[] {
+  const lines = snapshot.split(/\r?\n/);
+  const truncated = lines.length > maxLines;
+  const shown = truncated ? lines.slice(0, maxLines) : lines;
+  return [
+    "## 접근성 트리 (ARIA 스냅샷) — 스크린리더가 읽는 역할·이름·상태",
+    "",
+    "```yaml",
+    ...shown,
+    "```",
+    ...(truncated
+      ? ["", `> 총 ${lines.length}줄 중 앞 ${maxLines}줄만 표시했다. 전체 트리는 원시 데이터 JSON의 \`results[0].ariaSnapshot\`에서 확인하라.`]
+      : []),
+  ];
 }

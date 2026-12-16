@@ -3,6 +3,7 @@
 export type * from "./types.js";
 export { kitTargets, componentIdOf } from "./kit-targets.js";
 export { scanTargets, type RunnerOptions } from "./runner.js";
+export { closeSharedBrowser } from "./browser-pool.js";
 export { runKeyboardChecks, type KeyboardOptions } from "./keyboard.js";
 export { actionError, describeAction } from "./page-actions.js";
 export { translate } from "./translate.js";

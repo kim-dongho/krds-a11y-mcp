@@ -268,6 +268,15 @@ exports[`도구 계약 (tools/list) > 도구별 입력 스키마 1`] = `
           "description": "HTML 문자열 — 상대 경로 자산이 깨지므로 최후 수단(임시 파일로 써서 검사한다). url·filePath·html 중 정확히 하나만 준다",
           "type": "string",
         },
+        "includeScreenshot": {
+          "description": "MCP 응답에 스크린샷 이미지를 직접 첨부할지 선택 — "viewport"(고정 요소 정확한 뷰포트 샷), "full"(폴드 아래까지 전체 샷), "none"(기본, 파일 경로만 안내). 멀티모달 시각 확인을 별도 파일 읽기 없이 한 번에 끝낼 때 쓴다",
+          "enum": [
+            "viewport",
+            "full",
+            "none",
+          ],
+          "type": "string",
+        },
         "keepRuns": {
           "description": "화면별로 남길 최근 검사 수 — 첫 회(기준 증빙)는 항상 따로 남기므로 결과는 첫 회 + 최근 N회(최대 N+1개)다. 미지정이면 환경 변수 KRDS_A11Y_KEEP_RUNS, 그것도 없으면 전부 보존",
           "maximum": 9007199254740991,
