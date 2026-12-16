@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import pkg from "../../package.json";
 import { checkClaudeConflicts, checkGitRoot, checkNode, checkProjectKit, formatChecks, packageManager } from "./env-check.js";
+import { buildSkillBody, buildSkillFile, SKILL_REL_PATH } from "./skill.js";
 
 const PKG_NAME = pkg.name;
 /**
@@ -205,6 +206,28 @@ function initInstructionFile(cwd: string, name: string): InitItem {
   return { path: name, action: "updated", note: "지시문 블록 추가 (기존 내용 보존)" };
 }
 
+/** .agents/skills/krds-a11y/SKILL.md — 마커 구간만 갱신해 사용자 추가 메모를 보존한다 */
+function initSkillFile(cwd: string): InitItem {
+  const path = join(cwd, ...SKILL_REL_PATH.split("/"));
+  if (!existsSync(path)) {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, buildSkillFile(MARK_BEGIN, MARK_END));
+    return { path: SKILL_REL_PATH, action: "created" };
+  }
+  const body = readFileSync(path, "utf8");
+  const managed = buildSkillBody(MARK_BEGIN, MARK_END);
+  const begin = body.indexOf(MARK_BEGIN);
+  const end = body.indexOf(MARK_END);
+  if (begin !== -1 && end !== -1 && end > begin) {
+    const next = body.slice(0, begin) + managed + body.slice(end + MARK_END.length);
+    if (next === body) return { path: SKILL_REL_PATH, action: "unchanged", note: "스킬이 최신이다" };
+    writeFileSync(path, next);
+    return { path: SKILL_REL_PATH, action: "updated", note: "스킬 마커 구간 갱신" };
+  }
+  writeFileSync(path, body.replace(/\n?$/, "\n\n") + managed + "\n");
+  return { path: SKILL_REL_PATH, action: "updated", note: "스킬 블록 추가 (기존 내용 보존)" };
+}
+
 /** 전체 설치 — 항목별 결과를 반환한다. 실패해도 던지지 않고 skipped로 표기 */
 export function runInit(cwd: string): InitItem[] {
   return [
@@ -215,6 +238,7 @@ export function runInit(cwd: string): InitItem[] {
     // Codex — Claude Code 항목 뒤에 붙인다 (결과 순서를 쓰는 기존 사용처 보호)
     initCodexConfig(cwd),
     initHooksFile(cwd, ".codex/hooks.json", "apply_patch|Edit|Write", false),
+    initSkillFile(cwd),
   ];
 }
 
@@ -222,11 +246,12 @@ export const INIT_USAGE = [
   "사용법: krds-a11y-mcp init",
   "",
   "현재 폴더(프로젝트 루트에서 실행)에 설정 파일과 검사 강제 장치를 일괄 설치한다:",
-  "  .mcp.json               MCP 서버 등록 (도구 9종 + 자동 주입 사용 규칙)",
-  "  .claude/settings.json   Stop 훅(위반 시 종료 차단) + PreToolUse 훅(금지 행동 차단)",
-  "  CLAUDE.md · AGENTS.md   사용 규칙 지시문 (Codex 등 타 AI 도구 호환)",
-  "  .codex/config.toml      Codex MCP 서버 등록",
-  "  .codex/hooks.json       Codex Stop 훅 + PreToolUse 훅 (Claude Code와 같은 차단)",
+  "  .mcp.json                        MCP 서버 등록 (도구 9종 + MCP 리소스 + 자동 주입 사용 규칙)",
+  "  .claude/settings.json            Stop 훅(위반 시 종료 차단) + PreToolUse 훅(금지 행동 차단)",
+  "  CLAUDE.md · AGENTS.md            사용 규칙 지시문 (Codex 등 타 AI 도구 호환)",
+  "  .codex/config.toml               Codex MCP 서버 등록",
+  "  .codex/hooks.json                Codex Stop 훅 + PreToolUse 훅 (Claude Code와 같은 차단)",
+  "  .agents/skills/krds-a11y/SKILL.md  에이전트 스킬 정의 (점진적 가이드 로드)",
   "",
   "기존 파일은 보존하고 우리 항목만 추가한다. 재실행해도 중복되지 않는다.",
 ].join("\n");

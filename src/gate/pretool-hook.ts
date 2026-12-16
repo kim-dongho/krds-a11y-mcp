@@ -4,9 +4,9 @@
 //   1. 프로젝트 폴더에 임시 검사 스크립트 생성 (.axe-check.mjs, .fix-icon-path.mjs, .inspect*.mjs ...)
 //      → validate_page·inspect_page·get_icon_fix_css가 대체한다. 지시문(확률)으로 막던 것을 코드(결정)로 승격
 //   2. 킷 원본(node_modules/krds-uiux) 수정 — 재설치로 증발하고 보증 근거가 깨진다
-import { basename } from "node:path";
-import { resolve } from "node:path";
+import { basename, resolve } from "node:path";
 import { hookRoot, isInside, projectRoot } from "./project-root.js";
+import { recordUiEdits } from "./ui-tracker.js";
 
 /** 파일 쓰기 계열 도구만 본다 — settings matcher와 이중 안전망 */
 const WRITE_TOOLS = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
@@ -83,6 +83,36 @@ export function extractPatchPaths(patch: string): string[] {
   return out;
 }
 
+/** 훅 입력에서 쓰기 대상 파일 경로 목록을 추출한다 — Claude Code(Write·Edit)와 Codex(apply_patch) 공통 */
+export function extractHookPaths(
+  payload: unknown,
+  root: string,
+): string[] {
+  const d = payload as { tool_name?: unknown; tool_input?: Record<string, unknown> } | null | undefined;
+  const toolName = typeof d?.tool_name === "string" ? d.tool_name : "";
+  const patch = d?.tool_input?.command;
+  if (toolName === "apply_patch" && typeof patch === "string") {
+    return extractPatchPaths(patch).map((p) => resolve(root, p));
+  }
+  if (!WRITE_TOOLS.has(toolName)) return [];
+  const p = d?.tool_input?.file_path ?? d?.tool_input?.notebook_path;
+  return typeof p === "string" && p ? [resolve(root, p)] : [];
+}
+
+/** 허용된 PreToolUse 호출 중 UI 파일 수정이 있으면 세션 추적기에 기록한다 (Stop 훅 사각지대 해소) */
+export function recordHookUiEdits(
+  payload: unknown,
+  env: NodeJS.ProcessEnv = process.env,
+  cwd: string = process.cwd(),
+  stateDir?: string,
+): string[] {
+  const root = hookRoot(payload, env, cwd);
+  const paths = extractHookPaths(payload, root);
+  if (paths.length === 0) return [];
+  const session = (payload as { session_id?: unknown } | null | undefined)?.session_id;
+  return recordUiEdits(root, paths, typeof session === "string" && session ? session : undefined, Date.now(), stateDir);
+}
+
 /** 훅 입력 하나를 판정한다 — Claude Code(Write·Edit, file_path)와 Codex(apply_patch, 패치 본문) 입력을 모두 받는다 */
 export function judgeHookInput(
   payload: unknown,
@@ -143,7 +173,14 @@ export async function runPretoolHookCli(argv: string[]): Promise<number> {
   }
 
   const verdict = judgeHookInput(payload);
-  if (verdict.allow) return 0;
+  if (verdict.allow) {
+    try {
+      recordHookUiEdits(payload);
+    } catch {
+      /* 추적 실패가 정상 쓰기를 막지 않게 한다 */
+    }
+    return 0;
+  }
   console.error(verdict.reason);
   return 2;
 }

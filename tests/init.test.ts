@@ -22,10 +22,18 @@ function json(path: string): Record<string, unknown> {
 }
 
 describe("runInit — 빈 프로젝트", () => {
-  it("6개 파일을 생성하고 전부 created", () => {
+  it("7개 파일을 생성하고 전부 created", () => {
     const cwd = freshDir();
     const items = runInit(cwd);
-    expect(items.map((i) => i.action)).toEqual(["created", "created", "created", "created", "created", "created"]);
+    expect(items.map((i) => i.action)).toEqual([
+      "created",
+      "created",
+      "created",
+      "created",
+      "created",
+      "created",
+      "created",
+    ]);
 
     expect(json(join(cwd, ".mcp.json"))).toHaveProperty("mcpServers.krds-a11y");
     const settings = json(join(cwd, ".claude", "settings.json")) as {
@@ -37,6 +45,9 @@ describe("runInit — 빈 프로젝트", () => {
     expect(JSON.stringify(settings)).not.toContain("2>");
     expect(readFileSync(join(cwd, "CLAUDE.md"), "utf8")).toContain("krds-a11y:begin");
     expect(readFileSync(join(cwd, "AGENTS.md"), "utf8")).toContain("validate_page");
+    const skill = readFileSync(join(cwd, ".agents", "skills", "krds-a11y", "SKILL.md"), "utf8");
+    expect(skill).toContain("name: krds-a11y");
+    expect(skill).toContain("krds://guides/jsp");
   });
 
   it("재실행하면 전부 unchanged (멱등)", () => {
@@ -207,5 +218,26 @@ describe("Codex 설정 (codex-support)", () => {
     mkdirSync(join(cwd2, ".codex"), { recursive: true });
     writeFileSync(join(cwd2, ".codex", "hooks.json"), "{ 깨짐");
     expect(runInit(cwd2).find((i) => i.path === ".codex/hooks.json")!.action).toBe("skipped");
+  });
+});
+
+describe("Agent Skill (SKILL.md) 설치", () => {
+  it("사용자 추가 메모를 보존하고 마커 구간만 갱신하며 재실행은 멱등", () => {
+    const cwd = freshDir();
+    runInit(cwd);
+    const skillPath = join(cwd, ".agents", "skills", "krds-a11y", "SKILL.md");
+    const before = readFileSync(skillPath, "utf8");
+    // 마커 구간 내용을 구버전처럼 바꾼 뒤 사용자 메모를 덧붙인다
+    const edited = before.replace("# KRDS + KWCAG 2.2 작업 절차", "# 구버전") + "\n## 프로젝트 메모\n내 메모\n";
+    writeFileSync(skillPath, edited);
+
+    const second = runInit(cwd).find((i) => i.path === ".agents/skills/krds-a11y/SKILL.md")!;
+    expect(second.action).toBe("updated");
+    const after = readFileSync(skillPath, "utf8");
+    expect(after).toContain("# KRDS + KWCAG 2.2 작업 절차");
+    expect(after).toContain("## 프로젝트 메모\n내 메모");
+
+    const third = runInit(cwd).find((i) => i.path === ".agents/skills/krds-a11y/SKILL.md")!;
+    expect(third.action).toBe("unchanged");
   });
 });

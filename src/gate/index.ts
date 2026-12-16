@@ -8,11 +8,14 @@ export {
   type StopHookArgs,
 } from "./stop-hook.js";
 export {
+  extractHookPaths,
   extractPatchPaths,
   judgeHookInput,
   judgeToolUse,
   PRETOOL_HOOK_USAGE,
+  recordHookUiEdits,
   runPretoolHookCli,
   type PretoolVerdict,
 } from "./pretool-hook.js";
+export { clearUiDirty, isUiFile, readUiDirty, recordUiEdits, type UiDirtyState } from "./ui-tracker.js";
 export { hookRoot, isInside, projectRoot } from "./project-root.js";

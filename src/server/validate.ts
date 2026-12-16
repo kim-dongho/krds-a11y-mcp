@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { listRuns, pruneRuns, readRunStats } from "../runs/index.js";
+import { clearUiDirty, projectRoot } from "../gate/index.js";
 import { openTarget } from "./serve-local.js";
 import { describeAction } from "../report/page-actions.js";
 import type { PageAction } from "../report/types.js";
@@ -222,6 +223,8 @@ export async function runValidate(
   );
   const prunedRuns = keepRuns ? pruneRuns(dir, keepRuns).length : 0;
   const summaryPath = writeSummary(outRoot);
+  // validate_page가 실제 검사 기록을 남겼으므로 PreToolUse가 표시한 미검사 UI 플래그를 정리한다
+  clearUiDirty(projectRoot());
 
   return {
     markdown,

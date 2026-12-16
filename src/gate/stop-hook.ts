@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { dirname, join, resolve } from "node:path";
 import { hookRoot, projectRoot } from "./project-root.js";
 import { judge } from "./judge.js";
+import { clearUiDirty, readUiDirty, updateUiDirtyState } from "./ui-tracker.js";
 
 export type StopHookArgs = {
   dir: string;
@@ -95,15 +96,39 @@ export function runStopHook(
   const result = judge({ dir });
   const counter = counterPath(dir);
 
-  // 검사 기록이 하나도 없으면 차단하지 않는다 — 페이지 작업이 없던 세션(문서 수정 등)까지
-  // 영원히 막는 오탐이 된다. "만들고 검사 안 함"의 강제는 지시문 + (향후) PreToolUse 추적의 몫
+  // 검사 기록이 하나도 없으면:
+  // 1) 이 세션에서 UI 파일(.html/.tsx/.css 등)을 수정한 적이 없으면 차단하지 않는다 (문서·백엔드 작업 오탐 방지)
+  // 2) UI 파일을 수정했는데 한 번도 validate_page를 돌리지 않았으면 종료를 차단한다
   if (result.screens.length === 0) {
     rmSync(counter, { force: true });
-    return 0;
+    const stateDir = env.KRDS_A11Y_STATE_DIR?.trim() || undefined;
+    const dirty = readUiDirty(root, session, Date.now(), stateDir);
+    if (!dirty) return 0;
+    if (session && dirty.released) return 0;
+    const n = dirty.retries + 1;
+    const shown = dirty.files.slice(0, 5).join(", ") + (dirty.files.length > 5 ? ` 외 ${dirty.files.length - 5}개` : "");
+    if (n > args.maxRetries) {
+      if (session) updateUiDirtyState(root, session, { ...dirty, retries: n, released: true }, stateDir);
+      else clearUiDirty(root, session, stateDir);
+      errLine(
+        `접근성 게이트 차단 ${args.maxRetries}회 초과 — 자동 검사 미실행 상태로 종료를 허용한다` +
+          (session ? "(이 세션에서는 다시 막지 않는다)" : "") +
+          `. 수정된 UI 파일(${shown})은 사람이 validate_page로 확인하라.`,
+      );
+      return 0;
+    }
+    updateUiDirtyState(root, session, { ...dirty, retries: n }, stateDir);
+    errLine(
+      `접근성 게이트: UI 파일(${shown})을 수정했지만 아직 validate_page 검사 기록이 없다. ` +
+        `작업을 끝내기 전에 validate_page로 검사하라(위반 0이 되면 종료가 허용된다). ` +
+        `(차단 ${n}/${args.maxRetries} — 상한을 넘으면 사람 확인으로 전환된다)`,
+    );
+    return 2;
   }
 
   if (result.exitCode === 0) {
     rmSync(counter, { force: true });
+    clearUiDirty(root, session, env.KRDS_A11Y_STATE_DIR?.trim() || undefined);
     return 0;
   }
 
