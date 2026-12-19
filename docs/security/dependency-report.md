@@ -1,6 +1,6 @@
 # 의존성 보안 보고서
 
-검사일: 2026-12-16 02:52:17 (Asia/Seoul)
+검사일: 2026-12-19 12:26:37 (Asia/Seoul)
 
 검사 대상: pnpm-lock.yaml의 전체 의존성(개발 및 선택적 의존성 포함).
 알려진 보안 권고와 버전 일치 여부를 검사하며, 실제 악용 가능성이나 소스 코드 전체의 안전성을 보증하지 않는다.
@@ -9,21 +9,18 @@
 
 **변경 파일**
 
-- pnpm-workspace.yaml
-- pnpm-lock.yaml
 - docs/security/dependency-report.md
 
 **패키지 버전 변경** (잠금 파일 기준, 하위 의존성 포함)
 
 | 패키지 | 기본 브랜치 버전 | PR 브랜치 버전 |
 | --- | --- | --- |
-| cross-spawn | 7.0.6 | 7.1.2 |
 
 ## 기본 브랜치 검사 결과 (PR 변경 적용 전)
 
 | Critical | High | Moderate | Low | Info |
 | --- | --- | --- | --- | --- |
-| 1 | 2 | 0 | 1 | 0 |
+| 0 | 0 | 0 | 1 | 0 |
 
 ## PR 변경 적용 후 검사 결과 (기본 브랜치 미반영)
 
@@ -37,9 +34,7 @@
 
 | 심각도 | 패키지 | 보안 권고 |
 | --- | --- | --- |
-| critical | cross-spawn | GHSA-ghv9-86vm-4v8m: cross-spawn: Command injection on Windows when spawning batch files |
-| high | cross-spawn | GHSA-m6qr-m48x-3xhh: cross-spawn: Argument injection on Windows via backslashes before a double quote |
-| high | cross-spawn | GHSA-w3gc-668g-rf8f: cross-spawn: Command injection on Windows when the command is not a plain program name or path |
+해소된 보안 권고 없음.
 
 ## PR 변경 효과
 
@@ -48,8 +43,8 @@ Critical・High・Moderate(중간) 보안 권고에 대해 의존성 갱신과 p
 
 | 심각도 | 기본 브랜치 (적용 전) | PR 브랜치 (적용 후) |
 | --- | --- | --- |
-| critical | 1 | 0 |
-| high | 2 | 0 |
+| critical | 0 | 0 |
+| high | 0 | 0 |
 | moderate | 0 | 0 |
 | low | 1 | 1 |
 | info | 0 | 0 |
